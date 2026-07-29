@@ -77,7 +77,6 @@ def index():
         handle = request.form.get("handle", "").strip().lstrip("@")
         if handle:
             return redirect(url_for("finger", handle=handle))
-
     owner_plan, owner_handle, owner_error = get_plan_for_handle(HANDLE)
     return render_template("landing.html",
         owner_plan=owner_plan,
@@ -98,6 +97,11 @@ def edit():
 @app.route("/client-metadata.json")
 def client_metadata():
     return send_from_directory("static", "client-metadata.json",
+                               mimetype="application/json")
+
+@app.route("/lexicon/io.atplan.plan")
+def lexicon():
+    return send_from_directory("lexicon", "io.atplan.plan.json",
                                mimetype="application/json")
 
 if __name__ == "__main__":
