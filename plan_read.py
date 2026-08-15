@@ -1,8 +1,5 @@
-import os
 import sys
 import httpx
-from dotenv import load_dotenv
-from atproto import Client, models
 from datetime import datetime, timezone
 
 def format_timestamp(ts):
@@ -13,37 +10,42 @@ def format_timestamp(ts):
         return dt.strftime("%a %b %d %H:%M:%S UTC %Y")
     except Exception:
         return ts
-load_dotenv()
 
-PDS_HOST = os.getenv("PDS_HOST")
-HANDLE = os.getenv("HANDLE")
-APP_PASSWORD = os.getenv("APP_PASSWORD")
+def resolve_handle(handle):
+    if handle.startswith("did:"):
+        return handle
+    response = httpx.get(
+        "https://bsky.social/xrpc/com.atproto.identity.resolveHandle",
+        params={"handle": handle}
+    )
+    if response.status_code != 200:
+        raise Exception(f"Could not resolve handle: {handle}")
+    return response.json().get("did")
 
-client = Client(base_url=PDS_HOST)
-client.login(HANDLE, APP_PASSWORD)
+def get_pds_for_did(did):
+    response = httpx.get(f"https://plc.directory/{did}")
+    response.raise_for_status()
+    doc = response.json()
+    for service in doc.get("service", []):
+        if service.get("id") == "#atproto_pds":
+            return service.get("serviceEndpoint")
+    raise Exception(f"No PDS found for {did}")
 
-target = sys.argv[1] if len(sys.argv) > 1 else HANDLE
+if len(sys.argv) < 2:
+    print("Usage: python3 plan_read.py <handle>")
+    sys.exit(1)
+
+target = sys.argv[1]
 
 print(f"fingering {target}...\n")
 
-# Resolve handle to DID
-if target.startswith("did:"):
-    did = target
-else:
-    resolved = client.com.atproto.identity.resolve_handle(
-        models.ComAtprotoIdentityResolveHandle.Params(handle=target)
-    )
-    did = resolved.did
+did = resolve_handle(target)
+pds = get_pds_for_did(did)
 
-# Fetch record directly via HTTP
-url = f"{PDS_HOST}/xrpc/com.atproto.repo.getRecord"
-params = {
-    "repo": did,
-    "collection": "io.atplan.plan",
-    "rkey": "self"
-}
-
-response = httpx.get(url, params=params)
+response = httpx.get(
+    f"{pds}/xrpc/com.atproto.repo.getRecord",
+    params={"repo": did, "collection": "io.atplan.plan", "rkey": "self"}
+)
 
 if response.status_code != 200:
     print(f"No .plan found for {target}")

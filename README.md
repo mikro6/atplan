@@ -25,46 +25,14 @@ no setup required. Sign in with your ATProto handle and start writing.
 
 ## Components
 
-- `plan_write.py` — CLI tool to create or update your `.plan` interactively or via flags
 - `plan_read.py` — CLI tool to finger any ATProto user by handle
 - `app.py` — Flask web app: public reader, man page landing, and ATProto OAuth editor
-
-## Self-hosting
-
-If you want to run your own instance of the web app:
-
-```bash
-python3 -m venv venv
-source venv/bin/activate
-pip install atproto python-dotenv flask httpx gunicorn
-cp .env.example .env
-# edit .env with your credentials
-python3 app.py
-# then browse to http://localhost:5000
-```
-
-`.env` requires:
-PDS_HOST=https://your.pds.host        # your PDS URL
-HANDLE=you.your.pds.host              # your ATProto handle for the landing page example
-
-Never commit `.env` to version control. It is listed in `.gitignore`.
-If deploying via Docker, reference your env file in `compose.yaml` via `env_file`.
 
 ## CLI Usage
 
 ```bash
-# Full interactive update
-python3 plan_write.py
-
-# Quick status update
-python3 plan_write.py --status "back Friday"
-
-# Finger someone from the CLI
 python3 plan_read.py handle.bsky.social
 ```
-
-The CLI writer requires additional credentials in `.env`:
-APP_PASSWORD=your-app-password        # app password for writing records
 
 ## Web App Routes
 
