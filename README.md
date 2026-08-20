@@ -39,4 +39,6 @@ python3 plan_read.py handle.bsky.social
 - `/` — man page landing with live plan example
 - `/finger/<handle>` — finger any ATProto user by handle
 - `/edit` — ATProto OAuth editor, open to any ATProto user
+- `/embed/<handle>` — embeddable iframe for any website
 - `/client-metadata.json` — OAuth client metadata
+- `/lexicon/io.atplan.plan` — Lexicon schema JSON
