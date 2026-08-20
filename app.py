@@ -104,5 +104,11 @@ def lexicon():
     return send_from_directory("lexicon", "io.atplan.plan.json",
                                mimetype="application/json")
 
+@app.route("/embed/<path:handle>")
+def embed(handle):
+    handle = handle.lstrip("@")
+    plan, handle, error = get_plan_for_handle(handle)
+    return render_template("embed.html", plan=plan, handle=handle, error=error)
+
 if __name__ == "__main__":
     app.run(debug=True, port=5000)

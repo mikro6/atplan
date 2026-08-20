@@ -1,0 +1,125 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>atplan // {{ handle }}</title>
+    <style>
+        * { margin: 0; padding: 0; box-sizing: border-box; }
+
+        body {
+            background-color: #0d0d0d;
+            color: #33ff33;
+            font-family: "Courier New", Courier, monospace;
+            font-size: 13px;
+            padding: 1rem;
+        }
+
+        .plan-output {
+            border: 1px solid #1a8c1a;
+            padding: 1rem;
+        }
+
+        .plan-header {
+            margin-bottom: 1rem;
+            padding-bottom: 0.75rem;
+            border-bottom: 1px solid #1a8c1a;
+        }
+
+        .field {
+            display: flex;
+            gap: 0.75rem;
+            margin-bottom: 0.25rem;
+        }
+
+        .label { color: #1a8c1a; min-width: 70px; }
+
+        .field a {
+            color: #33ff33;
+            text-decoration: none;
+        }
+
+        .field a:hover { text-decoration: underline; }
+
+        .plan-divider {
+            border: none;
+            border-top: 1px solid #1a8c1a;
+            margin: 0.75rem 0;
+        }
+
+        .plan-body {
+            white-space: pre-wrap;
+            line-height: 1.6;
+            color: #ccffcc;
+        }
+
+        .error { color: #ff3333; }
+
+        .atplan-footer {
+            margin-top: 0.75rem;
+            padding-top: 0.5rem;
+            border-top: 1px solid #1a4d1a;
+            color: #1a4d1a;
+            font-size: 0.75rem;
+            text-align: right;
+        }
+
+        .atplan-footer a {
+            color: #1a4d1a;
+            text-decoration: none;
+        }
+
+        .atplan-footer a:hover { color: #33ff33; }
+    </style>
+</head>
+<body>
+
+    {% if error %}
+        <div class="error">{{ error }}</div>
+    {% elif plan %}
+        <div class="plan-output">
+            <div class="plan-header">
+                {% if plan.displayName %}
+                <div class="field">
+                    <span class="label">Name:</span>
+                    <span>{{ plan.displayName }}</span>
+                </div>
+                {% endif %}
+                <div class="field">
+                    <span class="label">Handle:</span>
+                    <span>{{ handle }}</span>
+                </div>
+                {% if plan.status %}
+                <div class="field">
+                    <span class="label">Status:</span>
+                    <span>{{ plan.status }}</span>
+                </div>
+                {% endif %}
+                {% if plan.project %}
+                <div class="field">
+                    <span class="label">Project:</span>
+                    <span>{{ plan.project }}</span>
+                </div>
+                {% endif %}
+                {% if plan.url %}
+                <div class="field">
+                    <span class="label">URL:</span>
+                    <span><a href="{{ plan.url }}" target="_blank">{{ plan.url }}</a></span>
+                </div>
+                {% endif %}
+                <div class="field">
+                    <span class="label">Updated:</span>
+                    <span>{{ plan.updatedAt }}</span>
+                </div>
+            </div>
+            <hr class="plan-divider">
+            <div class="plan-body">{{ plan.text }}</div>
+        </div>
+    {% endif %}
+
+    <div class="atplan-footer">
+        <a href="https://atplan.io" target="_blank">atplan.io</a>
+    </div>
+
+</body>
+</html>
