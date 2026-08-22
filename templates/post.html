@@ -1,0 +1,123 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <link rel="icon" type="image/svg+xml" href="/static/favicon.svg">
+    {% if post and did %}
+    <link rel="site.standard.document" href="at://{{ did }}/site.standard.document/{{ rkey }}">
+    {% endif %}
+    <title>atplan // {{ post.title if post else handle }}</title>
+    <style>
+        * {
+            margin: 0;
+            padding: 0;
+            box-sizing: border-box;
+        }
+
+        body {
+            background-color: #0d0d0d;
+            color: #33ff33;
+            font-family: "Courier New", Courier, monospace;
+            font-size: 14px;
+            padding: 2rem;
+            min-height: 100vh;
+        }
+
+        header {
+            margin-bottom: 2rem;
+            border-bottom: 1px solid #33ff33;
+            padding-bottom: 1rem;
+        }
+
+        header h1 {
+            font-size: 1.4rem;
+            letter-spacing: 0.1em;
+        }
+
+        header p {
+            color: #1a8c1a;
+            margin-top: 0.25rem;
+            font-size: 0.85rem;
+        }
+
+        header p a {
+            color: #1a8c1a;
+        }
+
+        .error {
+            color: #ff3333;
+            margin-bottom: 1rem;
+        }
+
+        .post-output {
+            border: 1px solid #1a8c1a;
+            padding: 1.5rem;
+            max-width: 800px;
+        }
+
+        .post-header {
+            margin-bottom: 1.5rem;
+            padding-bottom: 1rem;
+            border-bottom: 1px solid #1a8c1a;
+        }
+
+        .post-header h2 {
+            font-size: 1.2rem;
+            color: #ccffcc;
+            margin-bottom: 0.5rem;
+        }
+
+        .post-header .meta {
+            color: #1a8c1a;
+        }
+
+        .post-body {
+            white-space: pre-wrap;
+            line-height: 1.6;
+            color: #ccffcc;
+        }
+
+        .divider {
+            border: none;
+            border-top: 1px solid #1a8c1a;
+            margin: 1rem 0;
+        }
+
+        footer {
+            margin-top: 3rem;
+            color: #1a4d1a;
+            font-size: 0.8rem;
+            border-top: 1px solid #1a4d1a;
+            padding-top: 1rem;
+        }
+    </style>
+</head>
+<body>
+
+    <header>
+        <h1>atplan</h1>
+        <p><a href="/finger/{{ handle }}">&larr; back to {{ handle }}'s .plan</a></p>
+    </header>
+
+    {% if error %}
+        <div class="error">{{ error }}</div>
+    {% endif %}
+
+    {% if post %}
+        <div class="post-output">
+            <div class="post-header">
+                <h2>{{ post.title }}</h2>
+                <span class="meta">{{ post.publishedAt }} // {{ handle }}</span>
+            </div>
+            <hr class="divider">
+            <div class="post-body">{{ post.textContent }}</div>
+        </div>
+    {% endif %}
+
+    <footer>
+        atplan // permanent standard.site post // site.standard.document
+    </footer>
+
+</body>
+</html>

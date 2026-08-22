@@ -137,6 +137,38 @@
             margin: 1rem 0;
         }
 
+        .posts {
+            margin-top: 2rem;
+            max-width: 800px;
+        }
+
+        .posts h2 {
+            font-size: 1rem;
+            color: #1a8c1a;
+            margin-bottom: 0.75rem;
+            font-weight: normal;
+            letter-spacing: 0.05em;
+        }
+
+        .posts ul {
+            list-style: none;
+        }
+
+        .posts li {
+            display: flex;
+            gap: 1rem;
+            padding: 0.35rem 0;
+        }
+
+        .posts a {
+            color: #33ff33;
+        }
+
+        .posts .post-date {
+            color: #1a8c1a;
+            white-space: nowrap;
+        }
+
         .prompt {
             color: #1a8c1a;
         }
@@ -215,6 +247,20 @@
             </div>
             <hr class="divider">
             <div class="plan-body">{{ plan.text }}</div>
+        </div>
+    {% endif %}
+
+    {% if posts %}
+        <div class="posts">
+            <h2>past posts</h2>
+            <ul>
+                {% for post in posts %}
+                <li>
+                    <span class="post-date">{{ post.publishedAt }}</span>
+                    <a href="/finger/{{ handle }}/post/{{ post.rkey }}">{{ post.title }}</a>
+                </li>
+                {% endfor %}
+            </ul>
         </div>
     {% endif %}
 

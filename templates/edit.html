@@ -168,7 +168,13 @@
         </div>
         <div class="actions">
             <button class="primary" onclick="savePlan()">save</button>
+            <button onclick="createPermalink()">create permalink</button>
             <button onclick="logout()">sign out</button>
+        </div>
+        <div class="field" id="permalink-result" style="display:none">
+            <label>permalink (paste into bsky):</label>
+            <input type="text" id="permalink-url" readonly onclick="this.select()">
+            <button onclick="copyPermalink()">copy</button>
         </div>
     </div>
 
@@ -334,6 +340,80 @@
             }
 
             window.location.href = `/finger/${handle}`;
+        };
+
+        window.createPermalink = async function() {
+            const project = document.getElementById("project").value.trim();
+            const text = document.getElementById("plan-text").value.trim();
+            if (!text) {
+                showError("Write something in your plan before creating a permalink.");
+                return;
+            }
+
+            const did = session.did;
+            const pds = pdsFromDidDoc(await getDidDoc(did));
+            const now = new Date().toISOString();
+            const title = project || `${handle}'s .plan`;
+
+            try {
+                const createRes = await session.fetchHandler(
+                    `${pds}/xrpc/com.atproto.repo.createRecord`,
+                    {
+                        method: "POST",
+                        headers: { "Content-Type": "application/json" },
+                        body: JSON.stringify({
+                            repo: did,
+                            collection: STANDARD_DOC_COLLECTION,
+                            record: {
+                                "$type": STANDARD_DOC_COLLECTION,
+                                "site": PUBLICATION_URL,
+                                "title": title,
+                                "textContent": text,
+                                "publishedAt": now,
+                                "updatedAt": now
+                            }
+                        })
+                    }
+                );
+                if (!createRes.ok) throw new Error(`create failed (${createRes.status})`);
+                const created = await createRes.json();
+                const rkey = created.uri.split("/").pop();
+                const path = `/finger/${handle}/post/${rkey}`;
+
+                const patchRes = await session.fetchHandler(
+                    `${pds}/xrpc/com.atproto.repo.putRecord`,
+                    {
+                        method: "POST",
+                        headers: { "Content-Type": "application/json" },
+                        body: JSON.stringify({
+                            repo: did,
+                            collection: STANDARD_DOC_COLLECTION,
+                            rkey: rkey,
+                            record: {
+                                "$type": STANDARD_DOC_COLLECTION,
+                                "site": PUBLICATION_URL,
+                                "title": title,
+                                "path": path,
+                                "textContent": text,
+                                "publishedAt": now,
+                                "updatedAt": now
+                            }
+                        })
+                    }
+                );
+                if (!patchRes.ok) throw new Error(`patch failed (${patchRes.status})`);
+
+                document.getElementById("permalink-url").value = `${PUBLICATION_URL}${path}`;
+                document.getElementById("permalink-result").style.display = "block";
+            } catch (e) {
+                showError(`Permalink creation failed: ${e.message}`);
+            }
+        };
+
+        window.copyPermalink = function() {
+            const input = document.getElementById("permalink-url");
+            input.select();
+            navigator.clipboard?.writeText(input.value).catch(() => {});
         };
 
         async function init() {

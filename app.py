@@ -8,6 +8,7 @@ load_dotenv()
 
 PDS_HOST = os.getenv("PDS_HOST")
 HANDLE = os.getenv("HANDLE")
+PUBLICATION_URL = "https://atplan.io"
 
 app = Flask(__name__)
 
@@ -58,6 +59,38 @@ def fetch_plan(did):
         return response.json().get("value", {})
     return None
 
+def fetch_record(did, collection, rkey):
+    pds = get_pds_for_did(did)
+    response = httpx.get(
+        f"{pds}/xrpc/com.atproto.repo.getRecord",
+        params={"repo": did, "collection": collection, "rkey": rkey}
+    )
+    if response.status_code == 200:
+        return response.json().get("value", {})
+    return None
+
+def list_posts(did):
+    pds = get_pds_for_did(did)
+    response = httpx.get(
+        f"{pds}/xrpc/com.atproto.repo.listRecords",
+        params={"repo": did, "collection": "site.standard.document", "limit": 50}
+    )
+    if response.status_code != 200:
+        return []
+    posts = []
+    for record in response.json().get("records", []):
+        rkey = record["uri"].split("/")[-1]
+        value = record.get("value", {})
+        if rkey == "self" or value.get("site") != PUBLICATION_URL:
+            continue
+        posts.append({
+            "rkey": rkey,
+            "title": value.get("title") or "(untitled)",
+            "publishedAt": format_timestamp(value.get("publishedAt", ""))
+        })
+    posts.sort(key=lambda p: p["rkey"], reverse=True)
+    return posts
+
 def get_plan_for_handle(handle):
     try:
         did = resolve_handle(handle)
@@ -88,7 +121,23 @@ def index():
 def finger(handle):
     handle = handle.lstrip("@")
     plan, handle, error, did = get_plan_for_handle(handle)
-    return render_template("finger.html", plan=plan, handle=handle, error=error, did=did)
+    posts = list_posts(did) if did else []
+    return render_template("finger.html", plan=plan, handle=handle, error=error, did=did, posts=posts)
+
+@app.route("/finger/<path:handle>/post/<rkey>")
+def finger_post(handle, rkey):
+    handle = handle.lstrip("@")
+    try:
+        did = resolve_handle(handle)
+    except Exception as e:
+        return render_template("post.html", post=None, handle=handle, error=str(e), did=None, rkey=rkey)
+    post = fetch_record(did, "site.standard.document", rkey)
+    if post and post.get("site") != PUBLICATION_URL:
+        post = None
+    if post and post.get("publishedAt"):
+        post["publishedAt"] = format_timestamp(post["publishedAt"])
+    error = None if post else f"No post found for {handle}/{rkey}"
+    return render_template("post.html", post=post, handle=handle, error=error, did=did, rkey=rkey)
 
 @app.route("/edit")
 def edit():

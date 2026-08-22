@@ -16,7 +16,7 @@ The easiest way to publish a plan is at [atplan.io/edit](https://atplan.io/edit)
 
 To finger anyone's plan, visit [atplan.io/finger/handle](https://atplan.io/finger/handle) or use the form on the landing page.
 
-Saving also mirrors your plan to a [`site.standard.document`](https://standard.site) record, so standard.site-aware readers (Leaflet, Pckt, Offprint, Bluesky's link unfurl) can render it as an article.
+Saving also mirrors your plan to a [`site.standard.document`](https://standard.site) record, so standard.site-aware readers (Leaflet, Pckt, Offprint, Bluesky's link unfurl) can render it as an article. Since that record updates in place along with your `.plan`, a Bluesky post's card can go stale after you edit again — click **create permalink** on the edit screen to snapshot the current text as its own permanent, linkable post instead. Permalinked posts show up in a "past posts" list on your finger page.
 
 ## Lexicon
 
@@ -41,6 +41,7 @@ python3 plan_read.py handle.bsky.social
 
 - `/` — man page landing with live plan example
 - `/finger/<handle>` — finger any ATProto user by handle
+- `/finger/<handle>/post/<rkey>` — a permanent, standalone standard.site post
 - `/edit` — ATProto OAuth editor, open to any ATProto user
 - `/embed/<handle>` — embeddable iframe for any website
 - `/client-metadata.json` — OAuth client metadata
