@@ -209,28 +209,38 @@
             return {};
         }
 
-        async function getPdsForDid(did) {
+        async function getDidDoc(did) {
             try {
                 const res = await fetch(`https://plc.directory/${did}`);
-                if (res.ok) {
-                    const doc = await res.json();
-                    const svc = doc.service?.find(s => s.id === "#atproto_pds");
-                    if (svc) return svc.serviceEndpoint;
-                }
+                if (res.ok) return await res.json();
             } catch (e) {}
-            return "https://bsky.social";
+            return null;
         }
+
+        function pdsFromDidDoc(doc) {
+            const svc = doc?.service?.find(s => s.id === "#atproto_pds");
+            return svc ? svc.serviceEndpoint : "https://bsky.social";
+        }
+
+        function handleFromDidDoc(doc, did) {
+            const aka = doc?.alsoKnownAs?.find(a => a.startsWith("at://"));
+            return aka ? aka.slice(5) : did;
+        }
+
+        let handle;
 
         async function loadPlan() {
             const did = session.did;
-            const pds = await getPdsForDid(did);
+            const doc = await getDidDoc(did);
+            const pds = pdsFromDidDoc(doc);
+            handle = session.handle || handleFromDidDoc(doc, did);
             const plan = await fetchExistingRecord(did, pds, COLLECTION);
 
             document.getElementById("status").value = plan.status || "";
             document.getElementById("project").value = plan.project || "";
             document.getElementById("plan-text").value = plan.text || "";
             document.getElementById("signed-in-as").textContent =
-                `signed in as ${session.handle || did}`;
+                `signed in as ${handle}`;
 
             showSection("edit-section");
         }
@@ -258,7 +268,7 @@
             const project = document.getElementById("project").value.trim();
             const text = document.getElementById("plan-text").value.trim();
             const did = session.did;
-            const pds = await getPdsForDid(did);
+            const pds = pdsFromDidDoc(await getDidDoc(did));
 
             const existing = await fetchExistingRecord(did, pds, COLLECTION);
 
@@ -295,7 +305,6 @@
             // ponytail: best-effort, never blocks the primary save above.
             if (text) {
                 try {
-                    const handle = session.handle || did;
                     const existingDoc = await fetchExistingRecord(did, pds, STANDARD_DOC_COLLECTION);
                     const now = new Date().toISOString();
                     await session.fetchHandler(
@@ -324,7 +333,7 @@
                 }
             }
 
-            window.location.href = `/finger/${session.handle || did}`;
+            window.location.href = `/finger/${handle}`;
         };
 
         async function init() {
