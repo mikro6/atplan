@@ -65,10 +65,10 @@ def get_plan_for_handle(handle):
         if plan and plan.get("updatedAt"):
             plan["updatedAt"] = format_timestamp(plan["updatedAt"])
         if not plan:
-            return None, handle, f"No .plan found for {handle}"
-        return plan, handle, None
+            return None, handle, f"No .plan found for {handle}", did
+        return plan, handle, None, did
     except Exception as e:
-        return None, handle, str(e)
+        return None, handle, str(e), None
 
 @app.route("/")
 @app.route("/", methods=["GET", "POST"])
@@ -77,7 +77,7 @@ def index():
         handle = request.form.get("handle", "").strip().lstrip("@")
         if handle:
             return redirect(url_for("finger", handle=handle))
-    owner_plan, owner_handle, owner_error = get_plan_for_handle(HANDLE)
+    owner_plan, owner_handle, owner_error, _ = get_plan_for_handle(HANDLE)
     return render_template("landing.html",
         owner_plan=owner_plan,
         owner_handle=owner_handle,
@@ -87,8 +87,8 @@ def index():
 @app.route("/finger/<path:handle>")
 def finger(handle):
     handle = handle.lstrip("@")
-    plan, handle, error = get_plan_for_handle(handle)
-    return render_template("finger.html", plan=plan, handle=handle, error=error)
+    plan, handle, error, did = get_plan_for_handle(handle)
+    return render_template("finger.html", plan=plan, handle=handle, error=error, did=did)
 
 @app.route("/edit")
 def edit():
@@ -112,8 +112,8 @@ def standard_site_publication():
 @app.route("/embed/<path:handle>")
 def embed(handle):
     handle = handle.lstrip("@")
-    plan, handle, error = get_plan_for_handle(handle)
-    return render_template("embed.html", plan=plan, handle=handle, error=error)
+    plan, handle, error, did = get_plan_for_handle(handle)
+    return render_template("embed.html", plan=plan, handle=handle, error=error, did=did)
 
 if __name__ == "__main__":
     app.run(debug=True, port=5000)

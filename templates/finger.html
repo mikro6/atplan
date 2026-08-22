@@ -4,6 +4,9 @@
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <link rel="icon" type="image/svg+xml" href="/static/favicon.svg">
+    {% if plan and did %}
+    <link rel="site.standard.document" href="at://{{ did }}/site.standard.document/self">
+    {% endif %}
     <title>atplan // finger for ATProto</title>
     <style>
         * {
