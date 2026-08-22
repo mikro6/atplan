@@ -104,6 +104,11 @@ def lexicon():
     return send_from_directory("lexicon", "io.atplan.plan.json",
                                mimetype="application/json")
 
+@app.route("/.well-known/site.standard.publication")
+def standard_site_publication():
+    did = resolve_handle(HANDLE)
+    return f"at://{did}/site.standard.publication/self", 200, {"Content-Type": "text/plain"}
+
 @app.route("/embed/<path:handle>")
 def embed(handle):
     handle = handle.lstrip("@")

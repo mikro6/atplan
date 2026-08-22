@@ -16,6 +16,8 @@ The easiest way to publish a plan is at [atplan.io/edit](https://atplan.io/edit)
 
 To finger anyone's plan, visit [atplan.io/finger/handle](https://atplan.io/finger/handle) or use the form on the landing page.
 
+Saving also mirrors your plan to a [`site.standard.document`](https://standard.site) record, so standard.site-aware readers (Leaflet, Pckt, Offprint, Bluesky's link unfurl) can render it as an article.
+
 ## Lexicon
 
 Records are stored under `io.atplan.plan` with the key `self`, meaning one plan per user, always updated in place.
@@ -27,6 +29,7 @@ no setup required. Sign in with your ATProto handle and start writing.
 
 - `plan_read.py` — CLI tool to finger any ATProto user by handle
 - `app.py` — Flask web app: public reader, man page landing, and ATProto OAuth editor
+- `create_publication.py` — one-time script to create atplan.io's `site.standard.publication` record
 
 ## CLI Usage
 
@@ -42,3 +45,4 @@ python3 plan_read.py handle.bsky.social
 - `/embed/<handle>` — embeddable iframe for any website
 - `/client-metadata.json` — OAuth client metadata
 - `/lexicon/io.atplan.plan` — Lexicon schema JSON
+- `/.well-known/site.standard.publication` — standard.site domain verification

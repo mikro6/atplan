@@ -179,6 +179,8 @@
 
         const CLIENT_ID = "https://atplan.io/client-metadata.json";
         const COLLECTION = "io.atplan.plan";
+        const STANDARD_DOC_COLLECTION = "site.standard.document";
+        const PUBLICATION_URL = "https://atplan.io";
 
         let client, session;
 
@@ -194,10 +196,10 @@
             });
         }
 
-        async function fetchExistingPlan(did, pdsUrl) {
+        async function fetchExistingRecord(did, pdsUrl, collection) {
             try {
                 const res = await fetch(
-                    `${pdsUrl}/xrpc/com.atproto.repo.getRecord?repo=${did}&collection=${COLLECTION}&rkey=self`
+                    `${pdsUrl}/xrpc/com.atproto.repo.getRecord?repo=${did}&collection=${collection}&rkey=self`
                 );
                 if (res.ok) {
                     const data = await res.json();
@@ -222,7 +224,7 @@
         async function loadPlan() {
             const did = session.did;
             const pds = await getPdsForDid(did);
-            const plan = await fetchExistingPlan(did, pds);
+            const plan = await fetchExistingRecord(did, pds, COLLECTION);
 
             document.getElementById("status").value = plan.status || "";
             document.getElementById("project").value = plan.project || "";
@@ -258,7 +260,7 @@
             const did = session.did;
             const pds = await getPdsForDid(did);
 
-            const existing = await fetchExistingPlan(did, pds);
+            const existing = await fetchExistingRecord(did, pds, COLLECTION);
 
             const record = {
                 "$type": COLLECTION,
@@ -284,11 +286,45 @@
                         })
                     }
                 );
-                const handle = session.handle || did;
-                window.location.href = `/finger/${handle}`;
             } catch (e) {
                 showError(`Save failed: ${e.message}`);
+                return;
             }
+
+            // Mirror to standard.site so readers like Leaflet/Pckt/Bluesky can render it.
+            // ponytail: best-effort, never blocks the primary save above.
+            if (text) {
+                try {
+                    const handle = session.handle || did;
+                    const existingDoc = await fetchExistingRecord(did, pds, STANDARD_DOC_COLLECTION);
+                    const now = new Date().toISOString();
+                    await session.fetchHandler(
+                        `${pds}/xrpc/com.atproto.repo.putRecord`,
+                        {
+                            method: "POST",
+                            headers: { "Content-Type": "application/json" },
+                            body: JSON.stringify({
+                                repo: did,
+                                collection: STANDARD_DOC_COLLECTION,
+                                rkey: "self",
+                                record: {
+                                    "$type": STANDARD_DOC_COLLECTION,
+                                    "site": PUBLICATION_URL,
+                                    "title": project || `${handle}'s .plan`,
+                                    "path": `/finger/${handle}`,
+                                    "textContent": text,
+                                    "publishedAt": existingDoc.publishedAt || now,
+                                    "updatedAt": now
+                                }
+                            })
+                        }
+                    );
+                } catch (e) {
+                    console.warn(`standard.site mirror failed: ${e.message}`);
+                }
+            }
+
+            window.location.href = `/finger/${session.handle || did}`;
         };
 
         async function init() {
