@@ -202,9 +202,12 @@
             });
         }
 
-        async function fetchRecord(did, pds, collection, rkey = "self") {
-            const query = new URLSearchParams({repo: did, collection, rkey});
-            const res = await fetch(`${pds}/xrpc/com.atproto.repo.getRecord?${query}`, {cache: "no-store"});
+        async function fetchRecord(auth, collection, rkey = "self") {
+            const query = new URLSearchParams({repo: auth.did, collection, rkey});
+            const res = await auth.fetchHandler(`/xrpc/com.atproto.repo.getRecord?${query}`, {
+                cache: "no-store",
+                redirect: "error"
+            });
             if (res.ok) {
                 const {value} = await res.json();
                 if (!value || typeof value !== "object" || Array.isArray(value)) {
@@ -217,9 +220,10 @@
             throw new Error(error.message || `PDS read failed (HTTP ${res.status})`);
         }
 
-        async function writeRecord(auth, pds, method, body) {
-            const res = await auth.fetchHandler(`${pds}/xrpc/com.atproto.repo.${method}`, {
+        async function writeRecord(auth, method, body) {
+            const res = await auth.fetchHandler(`/xrpc/com.atproto.repo.${method}`, {
                 method: "POST",
+                redirect: "error",
                 headers: { "Content-Type": "application/json" },
                 body: JSON.stringify(body)
             });
@@ -251,11 +255,6 @@
             return null;
         }
 
-        function pdsFromDidDoc(doc) {
-            const svc = doc?.service?.find(s => s.id === "#atproto_pds");
-            return svc ? svc.serviceEndpoint : "https://bsky.social";
-        }
-
         function handleFromDidDoc(doc, did) {
             const aka = doc?.alsoKnownAs?.find(a => a.startsWith("at://"));
             return aka ? aka.slice(5) : did;
@@ -265,10 +264,8 @@
 
         async function loadPlan() {
             const did = session.did;
-            const doc = await getDidDoc(did);
-            const pds = pdsFromDidDoc(doc);
-            handle = session.handle || handleFromDidDoc(doc, did);
-            const plan = (await fetchRecord(did, pds, COLLECTION)) || {};
+            handle = session.handle || handleFromDidDoc(await getDidDoc(did), did);
+            const plan = (await fetchRecord(session, COLLECTION)) || {};
 
             document.getElementById("status").value = plan.status || "";
             document.getElementById("project").value = plan.project || "";
@@ -304,13 +301,12 @@
             const project = document.getElementById("project").value.trim();
             const text = document.getElementById("plan-text").value.trim();
             const did = auth.did;
-            const pds = pdsFromDidDoc(await getDidDoc(did));
             const now = new Date().toISOString();
             let swapCommit;
 
             try {
-                const existing = (await fetchRecord(did, pds, COLLECTION)) || {};
-                const saved = await writeRecord(auth, pds, "putRecord", {
+                const existing = (await fetchRecord(auth, COLLECTION)) || {};
+                const saved = await writeRecord(auth, "putRecord", {
                     repo: did, collection: COLLECTION, rkey: "self",
                     record: {
                         $type: COLLECTION,
@@ -330,11 +326,11 @@
 
             try {
                 const mirror = {repo: did, collection: STANDARD_DOC_COLLECTION, rkey: "self", swapCommit};
-                const existing = await fetchRecord(did, pds, STANDARD_DOC_COLLECTION);
+                const existing = await fetchRecord(auth, STANDARD_DOC_COLLECTION);
                 if (existing && existing.site !== PUBLICATION_URL) {
                     if (text) throw new Error("The mirror record belongs to another site.");
                 } else if (text) {
-                    await writeRecord(auth, pds, "putRecord", {
+                    await writeRecord(auth, "putRecord", {
                         ...mirror,
                         record: {
                             $type: STANDARD_DOC_COLLECTION,
@@ -347,7 +343,7 @@
                         }
                     });
                 } else if (existing) {
-                    await writeRecord(auth, pds, "deleteRecord", mirror);
+                    await writeRecord(auth, "deleteRecord", mirror);
                 }
             } catch (e) {
                 showError(`Your .plan was saved, but its standard.site mirror could not be updated. Click save to retry. ${e.message}`);
@@ -386,7 +382,6 @@
             }
 
             const did = auth.did;
-            const pds = pdsFromDidDoc(await getDidDoc(did));
             const title = project || `${handle}'s .plan`;
             if (pendingPermalink?.did !== did || pendingPermalink.record.title !== title
                     || pendingPermalink.record.textContent !== text) {
@@ -408,12 +403,12 @@
             const {rkey, record} = pendingPermalink;
 
             try {
-                await writeRecord(auth, pds, "createRecord", {
+                await writeRecord(auth, "createRecord", {
                     repo: did, collection: STANDARD_DOC_COLLECTION, rkey, record
                 });
             } catch (e) {
                 // If a response was lost after commit, confirm the same snapshot by its key.
-                const existing = await fetchRecord(did, pds, STANDARD_DOC_COLLECTION, rkey)
+                const existing = await fetchRecord(auth, STANDARD_DOC_COLLECTION, rkey)
                     .catch(() => null);
                 if (!existing || !Object.keys(record).every(key => existing[key] === record[key])) {
                     showError(`Permalink creation could not be confirmed: ${e.message}. Click create permalink again to retry.`);
