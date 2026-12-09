@@ -378,7 +378,7 @@
                 if (!createRes.ok) throw new Error(`create failed (${createRes.status})`);
                 const created = await createRes.json();
                 const rkey = created.uri.split("/").pop();
-                const path = `/finger/${handle}/post/${rkey}`;
+                const path = encodeURI(`/finger/${did}/post/${rkey}`);
 
                 const patchRes = await session.fetchHandler(
                     `${pds}/xrpc/com.atproto.repo.putRecord`,

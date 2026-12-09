@@ -257,7 +257,7 @@
                 {% for post in posts %}
                 <li>
                     <span class="post-date">{{ post.publishedAt }}</span>
-                    <a href="/finger/{{ handle }}/post/{{ post.rkey }}">{{ post.title }}</a>
+                    <a href="{{ url_for('finger_post', handle=did, rkey=post.rkey) }}">{{ post.title }}</a>
                 </li>
                 {% endfor %}
             </ul>

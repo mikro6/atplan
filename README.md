@@ -41,7 +41,7 @@ python3 plan_read.py handle.bsky.social
 
 - `/` — man page landing with live plan example
 - `/finger/<handle>` — finger any ATProto user by handle
-- `/finger/<handle>/post/<rkey>` — a permanent, standalone standard.site post
+- `/finger/<did>/post/<rkey>` — a standalone standard.site post whose URL survives handle changes. Older handle-based post URLs still resolve through the handle.
 - `/edit` — ATProto OAuth editor, open to any ATProto user
 - `/embed/<handle>` — embeddable iframe for any website
 - `/client-metadata.json` — OAuth client metadata
