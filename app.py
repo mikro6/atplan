@@ -1,4 +1,6 @@
 import os
+import socket
+from ipaddress import ip_address, ip_network
 import httpx
 from datetime import datetime, timezone
 from dotenv import load_dotenv
@@ -9,6 +11,7 @@ load_dotenv()
 PDS_HOST = os.getenv("PDS_HOST")
 HANDLE = os.getenv("HANDLE")
 PUBLICATION_URL = "https://atplan.io"
+GLOBAL_UNICAST_V6 = ip_network("2000::/3")
 
 app = Flask(__name__)
 
@@ -40,15 +43,72 @@ def get_pds_for_did(did):
                 doc = response.json()
                 for service in doc.get("service", []):
                     if service.get("id") == "#atproto_pds":
-                        return service.get("serviceEndpoint")
+                        return service.get("serviceEndpoint") or ""
     except Exception:
         pass
-    return PDS_HOST
+    return None
+
+class UnsafePDSEndpoint(ValueError):
+    pass
+
+def is_public_address(address):
+    if not address.is_global or address.is_multicast or address.is_reserved:
+        return False
+    if address.version == 6:
+        return (
+            address in GLOBAL_UNICAST_V6
+            and address.sixtofour is None
+            and address.teredo is None
+        )
+    return True
+
+def pds_get(did, method, params):
+    endpoint = get_pds_for_did(did)
+    path = f"/xrpc/{method}"
+    if endpoint is None:
+        return httpx.get(f"{PDS_HOST}{path}", params=params)
+
+    if not isinstance(endpoint, str):
+        raise UnsafePDSEndpoint("Invalid PDS endpoint")
+    try:
+        url = httpx.URL(endpoint)
+    except httpx.InvalidURL as exc:
+        raise UnsafePDSEndpoint("Invalid PDS endpoint") from exc
+    if (url.scheme != "https" or not url.host or url.userinfo
+            or url.path != "/" or url.query or url.fragment or "%" in url.host):
+        raise UnsafePDSEndpoint("PDS endpoint must be a public HTTPS origin")
+
+    try:
+        answers = socket.getaddrinfo(
+            url.raw_host.decode("ascii"), url.port or 443, type=socket.SOCK_STREAM
+        )
+    except (OSError, UnicodeError) as exc:
+        raise UnsafePDSEndpoint("Could not resolve PDS endpoint") from exc
+    addresses = list(dict.fromkeys(ip_address(answer[4][0]) for answer in answers))
+    if not addresses or any(not is_public_address(address) for address in addresses):
+        raise UnsafePDSEndpoint("PDS endpoint must resolve to public addresses")
+
+    # Connect to a checked IP while preserving the HTTP host and TLS identity.
+    request = httpx.Request("GET", url.copy_with(path=path), params=params)
+    request.extensions["sni_hostname"] = url.raw_host.decode("ascii")
+    last_error = None
+    with httpx.Client(trust_env=False, follow_redirects=False) as client:
+        for address in addresses:
+            pinned_request = client.build_request(
+                "GET",
+                request.url.copy_with(host=str(address)),
+                headers={"Host": request.headers["Host"]},
+                extensions=request.extensions,
+            )
+            try:
+                return client.send(pinned_request)
+            except (httpx.ConnectError, httpx.ConnectTimeout) as exc:
+                last_error = exc
+    raise last_error
 
 def fetch_plan(did):
-    pds = get_pds_for_did(did)
-    response = httpx.get(
-        f"{pds}/xrpc/com.atproto.repo.getRecord",
+    response = pds_get(
+        did, "com.atproto.repo.getRecord",
         params={
             "repo": did,
             "collection": "io.atplan.plan",
@@ -60,9 +120,8 @@ def fetch_plan(did):
     return None
 
 def fetch_record(did, collection, rkey):
-    pds = get_pds_for_did(did)
-    response = httpx.get(
-        f"{pds}/xrpc/com.atproto.repo.getRecord",
+    response = pds_get(
+        did, "com.atproto.repo.getRecord",
         params={"repo": did, "collection": collection, "rkey": rkey}
     )
     if response.status_code == 200:
@@ -70,9 +129,8 @@ def fetch_record(did, collection, rkey):
     return None
 
 def list_posts(did):
-    pds = get_pds_for_did(did)
-    response = httpx.get(
-        f"{pds}/xrpc/com.atproto.repo.listRecords",
+    response = pds_get(
+        did, "com.atproto.repo.listRecords",
         params={"repo": did, "collection": "site.standard.document", "limit": 50}
     )
     if response.status_code != 200:
@@ -121,7 +179,10 @@ def index():
 def finger(handle):
     handle = handle.lstrip("@")
     plan, handle, error, did = get_plan_for_handle(handle)
-    posts = list_posts(did) if did else []
+    try:
+        posts = list_posts(did) if did else []
+    except UnsafePDSEndpoint:
+        posts = []
     return render_template("finger.html", plan=plan, handle=handle, error=error, did=did, posts=posts)
 
 @app.route("/finger/<path:handle>/post/<rkey>")
@@ -131,7 +192,10 @@ def finger_post(handle, rkey):
         did = resolve_handle(handle)
     except Exception as e:
         return render_template("post.html", post=None, handle=handle, error=str(e), did=None, rkey=rkey)
-    post = fetch_record(did, "site.standard.document", rkey)
+    try:
+        post = fetch_record(did, "site.standard.document", rkey)
+    except UnsafePDSEndpoint as e:
+        return render_template("post.html", post=None, handle=handle, error=str(e), did=None, rkey=rkey), 502
     if post and post.get("site") != PUBLICATION_URL:
         post = None
     if post and post.get("publishedAt"):
