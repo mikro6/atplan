@@ -2,6 +2,7 @@ import os
 import re
 import httpx
 from datetime import datetime, timezone
+from urllib.parse import urlsplit
 from dotenv import load_dotenv
 from flask import Flask, render_template, request, redirect, url_for, send_from_directory
 
@@ -19,6 +20,24 @@ if PUBLICATION_RKEY != "self" and not TID_PATTERN.fullmatch(PUBLICATION_RKEY):
 MIRROR_PATH = re.compile(r"/finger/[^/]+")
 
 app = Flask(__name__)
+
+@app.template_filter()
+def public_link(value):
+    if not isinstance(value, str):
+        return None
+    url = value.strip(" ")
+    if not url or any(
+        char.isspace() or ord(char) < 32 or ord(char) == 127 or char == "\\"
+        for char in url
+    ):
+        return None
+    try:
+        parsed = urlsplit(url)
+        if parsed.scheme in ("http", "https") and parsed.hostname:
+            return url
+    except ValueError:
+        pass
+    return None
 
 def format_timestamp(ts):
     try:

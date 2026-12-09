@@ -264,9 +264,10 @@
                         </div>
                         {% endif %}
                         {% if owner_plan.url %}
+                    {% set link = owner_plan.url | public_link %}
                         <div class="field">
                             <span class="label">URL:</span>
-                            <span><a href="{{ owner_plan.url }}" target="_blank">{{ owner_plan.url }}</a></span>
+                            <span>{% if link %}<a href="{{ link }}" target="_blank" rel="noopener">{{ owner_plan.url }}</a>{% else %}{{ owner_plan.url }}{% endif %}</span>
                         </div>
                         {% endif %}
                         <div class="field">
