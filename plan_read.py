@@ -2,6 +2,8 @@ import sys
 import httpx
 from datetime import datetime, timezone
 
+from identity import IdentityResolutionError, pds_get, resolve_handle
+
 def format_timestamp(ts):
     try:
         ts = ts.replace("Z", "+00:00")
@@ -11,41 +13,22 @@ def format_timestamp(ts):
     except Exception:
         return ts
 
-def resolve_handle(handle):
-    if handle.startswith("did:"):
-        return handle
-    response = httpx.get(
-        "https://bsky.social/xrpc/com.atproto.identity.resolveHandle",
-        params={"handle": handle}
-    )
-    if response.status_code != 200:
-        raise Exception(f"Could not resolve handle: {handle}")
-    return response.json().get("did")
-
-def get_pds_for_did(did):
-    response = httpx.get(f"https://plc.directory/{did}")
-    response.raise_for_status()
-    doc = response.json()
-    for service in doc.get("service", []):
-        if service.get("id") == "#atproto_pds":
-            return service.get("serviceEndpoint")
-    raise Exception(f"No PDS found for {did}")
-
 if len(sys.argv) < 2:
-    print("Usage: python3 plan_read.py <handle>")
+    print("Usage: python3 plan_read.py <handle-or-did>")
     sys.exit(1)
 
 target = sys.argv[1]
 
 print(f"fingering {target}...\n")
 
-did = resolve_handle(target)
-pds = get_pds_for_did(did)
-
-response = httpx.get(
-    f"{pds}/xrpc/com.atproto.repo.getRecord",
-    params={"repo": did, "collection": "io.atplan.plan", "rkey": "self"}
-)
+try:
+    did = resolve_handle(target, "https://bsky.social")
+    response = pds_get(
+        did, "com.atproto.repo.getRecord",
+        params={"repo": did, "collection": "io.atplan.plan", "rkey": "self"}
+    )
+except (httpx.HTTPError, IdentityResolutionError) as error:
+    sys.exit(str(error))
 
 if response.status_code != 200:
     print(f"No .plan found for {target}")
