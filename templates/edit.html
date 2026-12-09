@@ -188,7 +188,7 @@
         const STANDARD_DOC_COLLECTION = "site.standard.document";
         const PUBLICATION_URL = "https://atplan.io";
 
-        let client, session;
+        let client, session, loadedPlan;
 
         function showError(msg) {
             const el = document.getElementById("error-msg");
@@ -209,11 +209,15 @@
                 redirect: "error"
             });
             if (res.ok) {
-                const {value} = await res.json();
+                const record = await res.json();
+                const {value, cid} = record;
                 if (!value || typeof value !== "object" || Array.isArray(value)) {
                     throw new Error("The PDS returned an invalid record.");
                 }
-                return value;
+                if (typeof cid !== "string" || !cid) {
+                    throw new Error("The PDS did not return a record revision.");
+                }
+                return record;
             }
             const error = await res.json().catch(() => ({}));
             if (error.error === "RecordNotFound") return null;
@@ -229,7 +233,9 @@
             });
             if (!res.ok) {
                 const error = await res.json().catch(() => ({}));
-                throw new Error(error.message || `PDS write failed (HTTP ${res.status})`);
+                const failure = new Error(error.message || `PDS write failed (HTTP ${res.status})`);
+                failure.code = error.error;
+                throw failure;
             }
             return res;
         }
@@ -265,7 +271,8 @@
         async function loadPlan() {
             const did = session.did;
             handle = session.handle || handleFromDidDoc(await getDidDoc(did), did);
-            const plan = (await fetchRecord(session, COLLECTION)) || {};
+            loadedPlan = await fetchRecord(session, COLLECTION);
+            const plan = loadedPlan?.value || {};
 
             document.getElementById("status").value = plan.status || "";
             document.getElementById("project").value = plan.project || "";
@@ -291,6 +298,7 @@
                 await session.signOut();
             } catch (e) {}
             session = null;
+            loadedPlan = null;
             pendingPermalink = null;
             document.getElementById("permalink-result").style.display = "none";
             showSection("login-section");
@@ -302,31 +310,45 @@
             const text = document.getElementById("plan-text").value.trim();
             const did = auth.did;
             const now = new Date().toISOString();
-            let swapCommit;
+            const existing = loadedPlan?.value || {};
+            const record = {
+                $type: COLLECTION,
+                displayName: existing.displayName || "",
+                status, project,
+                url: existing.url || "",
+                text,
+                updatedAt: now
+            };
+            let result;
 
             try {
-                const existing = (await fetchRecord(auth, COLLECTION)) || {};
                 const saved = await writeRecord(auth, "putRecord", {
                     repo: did, collection: COLLECTION, rkey: "self",
-                    record: {
-                        $type: COLLECTION,
-                        displayName: existing.displayName || "",
-                        status, project,
-                        url: existing.url || "",
-                        text,
-                        updatedAt: now
-                    }
+                    swapRecord: loadedPlan?.cid ?? null,
+                    record
                 });
-                const result = await saved.json().catch(() => ({}));
-                swapCommit = result?.commit?.cid;
+                result = await saved.json().catch(() => null);
             } catch (e) {
-                showError(`Save failed: ${e.message}`);
+                if (e.code === "InvalidSwap") {
+                    showError("Your .plan changed since you opened the editor. Copy your draft, reload to see the latest version, then merge your changes.");
+                } else {
+                    showError(`Save failed: ${e.message}`);
+                }
                 return;
             }
 
+            if (typeof result?.cid !== "string" || !result.cid) {
+                showError("The PDS accepted your save but did not return its revision. Copy your draft and reload to confirm the saved version.");
+                return;
+            }
+            loadedPlan = {cid: result.cid, value: record};
+
             try {
-                const mirror = {repo: did, collection: STANDARD_DOC_COLLECTION, rkey: "self", swapCommit};
-                const existing = await fetchRecord(auth, STANDARD_DOC_COLLECTION);
+                const mirror = {
+                    repo: did, collection: STANDARD_DOC_COLLECTION, rkey: "self",
+                    swapCommit: result.commit?.cid
+                };
+                const existing = (await fetchRecord(auth, STANDARD_DOC_COLLECTION))?.value;
                 if (existing && existing.site !== PUBLICATION_URL) {
                     if (text) throw new Error("The mirror record belongs to another site.");
                 } else if (text) {
@@ -410,7 +432,7 @@
                 // If a response was lost after commit, confirm the same snapshot by its key.
                 const existing = await fetchRecord(auth, STANDARD_DOC_COLLECTION, rkey)
                     .catch(() => null);
-                if (!existing || !Object.keys(record).every(key => existing[key] === record[key])) {
+                if (!existing || !Object.keys(record).every(key => existing.value[key] === record[key])) {
                     showError(`Permalink creation could not be confirmed: ${e.message}. Click create permalink again to retry.`);
                     return;
                 }
