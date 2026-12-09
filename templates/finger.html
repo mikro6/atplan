@@ -4,7 +4,7 @@
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <link rel="icon" type="image/svg+xml" href="/static/favicon.svg">
-    {% if plan and did %}
+    {% if has_mirror %}
     <link rel="site.standard.document" href="at://{{ did }}/site.standard.document/self">
     {% endif %}
     <title>atplan // finger for ATProto</title>
@@ -250,9 +250,13 @@
         </div>
     {% endif %}
 
-    {% if posts %}
+    {% if posts or next_cursor or history_error %}
         <div class="posts">
             <h2>past posts</h2>
+            {% if history_error %}
+            <p>Post history is temporarily unavailable.</p>
+            {% endif %}
+            {% if posts %}
             <ul>
                 {% for post in posts %}
                 <li>
@@ -261,6 +265,10 @@
                 </li>
                 {% endfor %}
             </ul>
+            {% endif %}
+            {% if next_cursor %}
+            <p><a href="{{ url_for('finger', handle=did, cursor=next_cursor) }}">next page</a></p>
+            {% endif %}
         </div>
     {% endif %}
 

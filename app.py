@@ -128,26 +128,51 @@ def fetch_record(did, collection, rkey):
         return response.json().get("value", {})
     return None
 
-def list_posts(did):
-    response = pds_get(
-        did, "com.atproto.repo.listRecords",
-        params={"repo": did, "collection": "site.standard.document", "limit": 50}
-    )
-    if response.status_code != 200:
-        return []
-    posts = []
-    for record in response.json().get("records", []):
-        rkey = record["uri"].split("/")[-1]
-        value = record.get("value", {})
-        if rkey == "self" or value.get("site") != PUBLICATION_URL:
-            continue
-        posts.append({
-            "rkey": rkey,
-            "title": value.get("title") or "(untitled)",
-            "publishedAt": format_timestamp(value.get("publishedAt", ""))
-        })
-    posts.sort(key=lambda p: p["rkey"], reverse=True)
-    return posts
+def list_posts(did, cursor):
+    params = {"repo": did, "collection": "site.standard.document", "limit": 50}
+    seen = set()
+    # Skip pages full of unrelated documents without allowing unbounded scans.
+    for _ in range(5):
+        if cursor:
+            params["cursor"] = cursor
+            seen.add(cursor)
+        response = pds_get(did, "com.atproto.repo.listRecords", params=params)
+        response.raise_for_status()
+        page = response.json()
+        records = page["records"]
+        if not isinstance(records, list):
+            raise ValueError("Invalid post history records")
+        posts = []
+        for record in records:
+            rkey = record["uri"].rsplit("/", 1)[-1]
+            value = record["value"]
+            if rkey != "self" and value.get("site") == PUBLICATION_URL:
+                posts.append({
+                    "rkey": rkey,
+                    "title": value.get("title") or "(untitled)",
+                    "publishedAt": format_timestamp(value.get("publishedAt", ""))
+                })
+        cursor = page.get("cursor")
+        if cursor and (not isinstance(cursor, str) or cursor in seen):
+            raise ValueError("Invalid post history cursor")
+        if posts or not cursor:
+            posts.sort(key=lambda p: p["rkey"], reverse=True)
+            break
+    return posts, cursor
+
+def has_plan_mirror(did, plan):
+    text = plan.get("text") if plan else None
+    if not did or not isinstance(text, str) or not text.strip():
+        return False
+    try:
+        mirror = fetch_record(did, "site.standard.document", "self")
+        return (
+            isinstance(mirror, dict)
+            and mirror.get("site") == PUBLICATION_URL
+            and mirror.get("textContent") == text
+        )
+    except (httpx.HTTPError, ValueError, AttributeError):
+        return False
 
 def get_plan_for_handle(handle):
     try:
@@ -179,11 +204,17 @@ def index():
 def finger(handle):
     handle = handle.lstrip("@")
     plan, handle, error, did = get_plan_for_handle(handle)
-    try:
-        posts = list_posts(did) if did else []
-    except UnsafePDSEndpoint:
-        posts = []
-    return render_template("finger.html", plan=plan, handle=handle, error=error, did=did, posts=posts)
+    posts, next_cursor, history_error = [], None, False
+    if did:
+        try:
+            posts, next_cursor = list_posts(did, request.args.get("cursor"))
+        except (httpx.HTTPError, ValueError, TypeError, KeyError, AttributeError):
+            history_error = True
+    return render_template(
+        "finger.html", plan=plan, handle=handle, error=error, did=did, posts=posts,
+        next_cursor=next_cursor, history_error=history_error,
+        has_mirror=has_plan_mirror(did, plan),
+    )
 
 @app.route("/finger/<path:handle>/post/<rkey>")
 def finger_post(handle, rkey):
@@ -226,7 +257,10 @@ def standard_site_publication():
 def embed(handle):
     handle = handle.lstrip("@")
     plan, handle, error, did = get_plan_for_handle(handle)
-    return render_template("embed.html", plan=plan, handle=handle, error=error, did=did)
+    return render_template(
+        "embed.html", plan=plan, handle=handle, error=error, did=did,
+        has_mirror=has_plan_mirror(did, plan),
+    )
 
 if __name__ == "__main__":
     app.run(debug=True, port=5000)

@@ -167,9 +167,9 @@
                       spellcheck="false"></textarea>
         </div>
         <div class="actions">
-            <button class="primary" onclick="savePlan()">save</button>
-            <button onclick="createPermalink()">create permalink</button>
-            <button onclick="logout()">sign out</button>
+            <button class="primary" id="save-button" onclick="savePlan()">save</button>
+            <button id="permalink-button" onclick="createPermalink()">create permalink</button>
+            <button id="logout-button" onclick="logout()">sign out</button>
         </div>
         <div class="field" id="permalink-result" style="display:none">
             <label>permalink (paste into bsky):</label>
@@ -202,17 +202,45 @@
             });
         }
 
-        async function fetchExistingRecord(did, pdsUrl, collection) {
-            try {
-                const res = await fetch(
-                    `${pdsUrl}/xrpc/com.atproto.repo.getRecord?repo=${did}&collection=${collection}&rkey=self`
-                );
-                if (res.ok) {
-                    const data = await res.json();
-                    return data.value || {};
+        async function fetchRecord(did, pds, collection, rkey = "self") {
+            const query = new URLSearchParams({repo: did, collection, rkey});
+            const res = await fetch(`${pds}/xrpc/com.atproto.repo.getRecord?${query}`, {cache: "no-store"});
+            if (res.ok) {
+                const {value} = await res.json();
+                if (!value || typeof value !== "object" || Array.isArray(value)) {
+                    throw new Error("The PDS returned an invalid record.");
                 }
-            } catch (e) {}
-            return {};
+                return value;
+            }
+            const error = await res.json().catch(() => ({}));
+            if (error.error === "RecordNotFound") return null;
+            throw new Error(error.message || `PDS read failed (HTTP ${res.status})`);
+        }
+
+        async function writeRecord(auth, pds, method, body) {
+            const res = await auth.fetchHandler(`${pds}/xrpc/com.atproto.repo.${method}`, {
+                method: "POST",
+                headers: { "Content-Type": "application/json" },
+                body: JSON.stringify(body)
+            });
+            if (!res.ok) {
+                const error = await res.json().catch(() => ({}));
+                throw new Error(error.message || `PDS write failed (HTTP ${res.status})`);
+            }
+            return res;
+        }
+
+        async function runWrite(action) {
+            const buttons = ["save-button", "permalink-button", "logout-button"]
+                .map(id => document.getElementById(id));
+            if (buttons[0].disabled) return;
+            buttons.forEach(button => { button.disabled = true; });
+            document.getElementById("error-msg").style.display = "none";
+            try {
+                await action(session);
+            } finally {
+                buttons.forEach(button => { button.disabled = false; });
+            }
         }
 
         async function getDidDoc(did) {
@@ -240,7 +268,7 @@
             const doc = await getDidDoc(did);
             const pds = pdsFromDidDoc(doc);
             handle = session.handle || handleFromDidDoc(doc, did);
-            const plan = await fetchExistingRecord(did, pds, COLLECTION);
+            const plan = (await fetchRecord(did, pds, COLLECTION)) || {};
 
             document.getElementById("status").value = plan.status || "";
             document.getElementById("project").value = plan.project || "";
@@ -266,149 +294,137 @@
                 await session.signOut();
             } catch (e) {}
             session = null;
+            pendingPermalink = null;
+            document.getElementById("permalink-result").style.display = "none";
             showSection("login-section");
         };
 
-        window.savePlan = async function() {
+        window.savePlan = () => runWrite(async auth => {
             const status = document.getElementById("status").value.trim();
             const project = document.getElementById("project").value.trim();
             const text = document.getElementById("plan-text").value.trim();
-            const did = session.did;
+            const did = auth.did;
             const pds = pdsFromDidDoc(await getDidDoc(did));
-
-            const existing = await fetchExistingRecord(did, pds, COLLECTION);
-
-            const record = {
-                "$type": COLLECTION,
-                "displayName": existing.displayName || "",
-                "status": status,
-                "project": project,
-                "url": existing.url || "",
-                "text": text,
-                "updatedAt": new Date().toISOString()
-            };
+            const now = new Date().toISOString();
+            let swapCommit;
 
             try {
-                await session.fetchHandler(
-                    `${pds}/xrpc/com.atproto.repo.putRecord`,
-                    {
-                        method: "POST",
-                        headers: { "Content-Type": "application/json" },
-                        body: JSON.stringify({
-                            repo: did,
-                            collection: COLLECTION,
-                            rkey: "self",
-                            record: record
-                        })
+                const existing = (await fetchRecord(did, pds, COLLECTION)) || {};
+                const saved = await writeRecord(auth, pds, "putRecord", {
+                    repo: did, collection: COLLECTION, rkey: "self",
+                    record: {
+                        $type: COLLECTION,
+                        displayName: existing.displayName || "",
+                        status, project,
+                        url: existing.url || "",
+                        text,
+                        updatedAt: now
                     }
-                );
+                });
+                const result = await saved.json().catch(() => ({}));
+                swapCommit = result?.commit?.cid;
             } catch (e) {
                 showError(`Save failed: ${e.message}`);
                 return;
             }
 
-            // Mirror to standard.site so readers like Leaflet/Pckt/Bluesky can render it.
-            // ponytail: best-effort, never blocks the primary save above.
-            if (text) {
-                try {
-                    const existingDoc = await fetchExistingRecord(did, pds, STANDARD_DOC_COLLECTION);
-                    const now = new Date().toISOString();
-                    await session.fetchHandler(
-                        `${pds}/xrpc/com.atproto.repo.putRecord`,
-                        {
-                            method: "POST",
-                            headers: { "Content-Type": "application/json" },
-                            body: JSON.stringify({
-                                repo: did,
-                                collection: STANDARD_DOC_COLLECTION,
-                                rkey: "self",
-                                record: {
-                                    "$type": STANDARD_DOC_COLLECTION,
-                                    "site": PUBLICATION_URL,
-                                    "title": project || `${handle}'s .plan`,
-                                    "path": `/finger/${handle}`,
-                                    "textContent": text,
-                                    "publishedAt": existingDoc.publishedAt || now,
-                                    "updatedAt": now
-                                }
-                            })
+            try {
+                const mirror = {repo: did, collection: STANDARD_DOC_COLLECTION, rkey: "self", swapCommit};
+                const existing = await fetchRecord(did, pds, STANDARD_DOC_COLLECTION);
+                if (existing && existing.site !== PUBLICATION_URL) {
+                    if (text) throw new Error("The mirror record belongs to another site.");
+                } else if (text) {
+                    await writeRecord(auth, pds, "putRecord", {
+                        ...mirror,
+                        record: {
+                            $type: STANDARD_DOC_COLLECTION,
+                            site: PUBLICATION_URL,
+                            title: project || `${handle}'s .plan`,
+                            path: `/finger/${handle}`,
+                            textContent: text,
+                            publishedAt: existing?.publishedAt || now,
+                            updatedAt: now
                         }
-                    );
-                } catch (e) {
-                    console.warn(`standard.site mirror failed: ${e.message}`);
+                    });
+                } else if (existing) {
+                    await writeRecord(auth, pds, "deleteRecord", mirror);
                 }
+            } catch (e) {
+                showError(`Your .plan was saved, but its standard.site mirror could not be updated. Click save to retry. ${e.message}`);
+                return;
             }
 
             window.location.href = `/finger/${handle}`;
-        };
+        });
 
-        window.createPermalink = async function() {
+        const TID_ALPHABET = "234567abcdefghijklmnopqrstuvwxyz";
+        const clockId = BigInt(crypto.getRandomValues(new Uint16Array(1))[0] & 1023);
+        let lastTimestamp = 0n;
+        let pendingPermalink;
+
+        function nextRecordKey() {
+            // AT Protocol TIDs encode microseconds followed by a 10-bit clock ID.
+            const now = BigInt(Date.now()) * 1000n;
+            lastTimestamp = now > lastTimestamp ? now : lastTimestamp + 1n;
+            let value = (lastTimestamp << 10n) | clockId;
+            let key = "";
+            for (let i = 0; i < 13; i++) {
+                key = TID_ALPHABET[Number(value & 31n)] + key;
+                value >>= 5n;
+            }
+            return key;
+        }
+
+        window.createPermalink = () => runWrite(async auth => {
             const project = document.getElementById("project").value.trim();
             const text = document.getElementById("plan-text").value.trim();
+            const result = document.getElementById("permalink-result");
+            result.style.display = "none";
             if (!text) {
                 showError("Write something in your plan before creating a permalink.");
                 return;
             }
 
-            const did = session.did;
+            const did = auth.did;
             const pds = pdsFromDidDoc(await getDidDoc(did));
-            const now = new Date().toISOString();
             const title = project || `${handle}'s .plan`;
+            if (pendingPermalink?.did !== did || pendingPermalink.record.title !== title
+                    || pendingPermalink.record.textContent !== text) {
+                const rkey = nextRecordKey();
+                const now = new Date().toISOString();
+                const path = encodeURI(`/finger/${did}/post/${rkey}`);
+                pendingPermalink = {
+                    did, rkey,
+                    record: {
+                        $type: STANDARD_DOC_COLLECTION,
+                        site: PUBLICATION_URL,
+                        title, path,
+                        textContent: text,
+                        publishedAt: now,
+                        updatedAt: now
+                    }
+                };
+            }
+            const {rkey, record} = pendingPermalink;
 
             try {
-                const createRes = await session.fetchHandler(
-                    `${pds}/xrpc/com.atproto.repo.createRecord`,
-                    {
-                        method: "POST",
-                        headers: { "Content-Type": "application/json" },
-                        body: JSON.stringify({
-                            repo: did,
-                            collection: STANDARD_DOC_COLLECTION,
-                            record: {
-                                "$type": STANDARD_DOC_COLLECTION,
-                                "site": PUBLICATION_URL,
-                                "title": title,
-                                "textContent": text,
-                                "publishedAt": now,
-                                "updatedAt": now
-                            }
-                        })
-                    }
-                );
-                if (!createRes.ok) throw new Error(`create failed (${createRes.status})`);
-                const created = await createRes.json();
-                const rkey = created.uri.split("/").pop();
-                const path = encodeURI(`/finger/${did}/post/${rkey}`);
-
-                const patchRes = await session.fetchHandler(
-                    `${pds}/xrpc/com.atproto.repo.putRecord`,
-                    {
-                        method: "POST",
-                        headers: { "Content-Type": "application/json" },
-                        body: JSON.stringify({
-                            repo: did,
-                            collection: STANDARD_DOC_COLLECTION,
-                            rkey: rkey,
-                            record: {
-                                "$type": STANDARD_DOC_COLLECTION,
-                                "site": PUBLICATION_URL,
-                                "title": title,
-                                "path": path,
-                                "textContent": text,
-                                "publishedAt": now,
-                                "updatedAt": now
-                            }
-                        })
-                    }
-                );
-                if (!patchRes.ok) throw new Error(`patch failed (${patchRes.status})`);
-
-                document.getElementById("permalink-url").value = `${PUBLICATION_URL}${path}`;
-                document.getElementById("permalink-result").style.display = "block";
+                await writeRecord(auth, pds, "createRecord", {
+                    repo: did, collection: STANDARD_DOC_COLLECTION, rkey, record
+                });
             } catch (e) {
-                showError(`Permalink creation failed: ${e.message}`);
+                // If a response was lost after commit, confirm the same snapshot by its key.
+                const existing = await fetchRecord(did, pds, STANDARD_DOC_COLLECTION, rkey)
+                    .catch(() => null);
+                if (!existing || !Object.keys(record).every(key => existing[key] === record[key])) {
+                    showError(`Permalink creation could not be confirmed: ${e.message}. Click create permalink again to retry.`);
+                    return;
+                }
             }
-        };
+
+            pendingPermalink = null;
+            document.getElementById("permalink-url").value = `${PUBLICATION_URL}${record.path}`;
+            result.style.display = "block";
+        });
 
         window.copyPermalink = function() {
             const input = document.getElementById("permalink-url");
