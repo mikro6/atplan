@@ -31,6 +31,16 @@ no setup required. Sign in with your ATProto handle and start writing.
 - `app.py` — Flask web app: public reader, man page landing, and ATProto OAuth editor
 - `create_publication.py` — one-time script to create atplan.io's `site.standard.publication` record
 
+To set up or migrate the standard.site publication, run `python3 create_publication.py`
+with `PDS_HOST`, `HANDLE`, and an app password in `APP_PASSWORD`. Set
+`PUBLICATION_RKEY` in the web app's environment to the value the script prints
+and restart the app. Until configured, the discovery route continues advertising
+the legacy publication at `self`.
+
+The editor migrates a mutable standard.site mirror on the next successful save.
+It keeps the original publication date where available, switches discovery to
+the new record, and removes the old mutable document after the new one is saved.
+
 ## CLI Usage
 
 ```bash

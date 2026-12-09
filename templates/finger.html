@@ -4,8 +4,8 @@
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <link rel="icon" type="image/svg+xml" href="/static/favicon.svg">
-    {% if has_mirror %}
-    <link rel="site.standard.document" href="at://{{ did }}/site.standard.document/self">
+    {% if mirror_rkey %}
+    <link rel="site.standard.document" href="at://{{ did }}/site.standard.document/{{ mirror_rkey }}">
     {% endif %}
     <title>atplan // finger for ATProto</title>
     <style>

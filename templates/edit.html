@@ -311,6 +311,9 @@
             const did = auth.did;
             const now = new Date().toISOString();
             const existing = loadedPlan?.value || {};
+            const mirrorRkey = TID_PATTERN.test(existing.mirrorRkey)
+                ? existing.mirrorRkey
+                : text ? nextRecordKey() : null;
             const record = {
                 $type: COLLECTION,
                 displayName: existing.displayName || "",
@@ -319,6 +322,7 @@
                 text,
                 updatedAt: now
             };
+            if (mirrorRkey) record.mirrorRkey = mirrorRkey;
             let result;
 
             try {
@@ -344,29 +348,7 @@
             loadedPlan = {cid: result.cid, value: record};
 
             try {
-                const mirror = {
-                    repo: did, collection: STANDARD_DOC_COLLECTION, rkey: "self",
-                    swapCommit: result.commit?.cid
-                };
-                const existing = (await fetchRecord(auth, STANDARD_DOC_COLLECTION))?.value;
-                if (existing && existing.site !== PUBLICATION_URL) {
-                    if (text) throw new Error("The mirror record belongs to another site.");
-                } else if (text) {
-                    await writeRecord(auth, "putRecord", {
-                        ...mirror,
-                        record: {
-                            $type: STANDARD_DOC_COLLECTION,
-                            site: PUBLICATION_URL,
-                            title: project || `${handle}'s .plan`,
-                            path: `/finger/${handle}`,
-                            textContent: text,
-                            publishedAt: existing?.publishedAt || now,
-                            updatedAt: now
-                        }
-                    });
-                } else if (existing) {
-                    await writeRecord(auth, "deleteRecord", mirror);
-                }
+                await syncMirror(auth, record, result.commit?.cid);
             } catch (e) {
                 showError(`Your .plan was saved, but its standard.site mirror could not be updated. Click save to retry. ${e.message}`);
                 return;
@@ -375,7 +357,51 @@
             window.location.href = `/finger/${handle}`;
         });
 
+        async function syncMirror(auth, plan, swapCommit) {
+            const {mirrorRkey, text, project, updatedAt} = plan;
+            const repo = auth.did;
+            const collection = STANDARD_DOC_COLLECTION;
+            const [current, legacy] = await Promise.all([
+                mirrorRkey && fetchRecord(auth, collection, mirrorRkey),
+                fetchRecord(auth, collection)
+            ]);
+            if (current && (current.value.site !== PUBLICATION_URL
+                    || !/^\/finger\/[^/]+$/.test(current.value.path))) {
+                throw new Error("The plan's mirror key belongs to another document.");
+            }
+            const legacyMirror = legacy?.value.site === PUBLICATION_URL ? legacy : null;
+            const write = {repo, collection, swapCommit};
+            if (text) {
+                const saved = await writeRecord(auth, "putRecord", {
+                    ...write, rkey: mirrorRkey, swapRecord: current?.cid ?? null,
+                    record: {
+                        $type: collection,
+                        site: PUBLICATION_URL,
+                        title: project || `${handle}'s .plan`,
+                        path: `/finger/${handle}`,
+                        textContent: text,
+                        publishedAt: current?.value.publishedAt || legacyMirror?.value.publishedAt || updatedAt,
+                        updatedAt
+                    }
+                });
+                const result = await saved.json().catch(() => null);
+                write.swapCommit = result?.commit?.cid;
+            } else if (current) {
+                const deleted = await writeRecord(auth, "deleteRecord", {
+                    ...write, rkey: mirrorRkey, swapRecord: current.cid
+                });
+                const result = await deleted.json().catch(() => null);
+                write.swapCommit = result?.commit?.cid;
+            }
+            if (legacyMirror) {
+                await writeRecord(auth, "deleteRecord", {
+                    ...write, rkey: "self", swapRecord: legacyMirror.cid
+                });
+            }
+        }
+
         const TID_ALPHABET = "234567abcdefghijklmnopqrstuvwxyz";
+        const TID_PATTERN = /^[234567abcdefghij][234567abcdefghijklmnopqrstuvwxyz]{12}$/;
         const clockId = BigInt(crypto.getRandomValues(new Uint16Array(1))[0] & 1023);
         let lastTimestamp = 0n;
         let pendingPermalink;

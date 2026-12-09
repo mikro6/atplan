@@ -35,6 +35,11 @@
             "maxLength": 512,
             "description": "Optional personal or project URL"
           },
+          "mirrorRkey": {
+            "type": "string",
+            "format": "tid",
+            "description": "Record key of the mutable standard.site document for this plan"
+          },
           "updatedAt": {
             "type": "string",
             "format": "datetime",
